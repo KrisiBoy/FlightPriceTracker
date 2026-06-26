@@ -1,6 +1,5 @@
 /**
  * Patches the generated Android project to allow HTTP (cleartext) to a local FastAPI backend.
- * Run after: npx cap add android
  */
 import fs from 'fs';
 import path from 'path';

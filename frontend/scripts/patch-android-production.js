@@ -1,6 +1,5 @@
 /**
  * Production network config: HTTPS only (no cleartext HTTP).
- * Run after cap sync for release builds.
  */
 import fs from 'fs';
 import path from 'path';

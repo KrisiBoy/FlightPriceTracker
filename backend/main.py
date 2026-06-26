@@ -8,6 +8,13 @@ from typing import Annotated, Optional
 
 from fastapi import Depends, FastAPI, HTTPException, Response, status
 from fastapi.middleware.cors import CORSMiddleware
+from middleware.rate_limit import (
+    rate_limit_auth,
+    rate_limit_booking,
+    rate_limit_refresh,
+    rate_limit_search,
+)
+from middleware.security_headers import SecurityHeadersMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlmodel import Session, select
@@ -52,6 +59,15 @@ from services.scheduler import _build_search_params, run_price_checks, start_sch
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
+settings.validate_production_secrets()
+
+_origins_raw = settings.cors_origins.strip()
+_allow_credentials = _origins_raw != "*"
+_cors_origins = (
+    ["*"]
+    if _origins_raw == "*"
+    else [origin.strip() for origin in _origins_raw.split(",") if origin.strip()]
+)
 
 
 @asynccontextmanager
@@ -70,13 +86,13 @@ app = FastAPI(
     lifespan=lifespan,
 )
 
-_origins = settings.cors_origins.strip()
+app.add_middleware(SecurityHeadersMiddleware)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"] if _origins == "*" else [o.strip() for o in _origins.split(",")],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
+    allow_origins=_cors_origins,
+    allow_credentials=_allow_credentials,
+    allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+    allow_headers=["Authorization", "Content-Type"],
 )
 
 SessionDep = Annotated[Session, Depends(get_session)]
@@ -164,7 +180,12 @@ def list_stops() -> StopsList:
     )
 
 
-@app.post("/api/auth/register", response_model=TokenRead, status_code=status.HTTP_201_CREATED)
+@app.post(
+    "/api/auth/register",
+    response_model=TokenRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(rate_limit_auth)],
+)
 def register_user(payload: UserRegister, session: SessionDep) -> TokenRead:
     """Create a new user account."""
     if get_user_by_email(session, payload.email):
@@ -181,7 +202,7 @@ def register_user(payload: UserRegister, session: SessionDep) -> TokenRead:
     return TokenRead(access_token=token)
 
 
-@app.post("/api/auth/login", response_model=TokenRead)
+@app.post("/api/auth/login", response_model=TokenRead, dependencies=[Depends(rate_limit_auth)])
 def login_user(payload: UserLogin, session: SessionDep) -> TokenRead:
     """Authenticate and return a JWT."""
     user = get_user_by_email(session, payload.email)
@@ -221,7 +242,11 @@ def update_notification_preferences(
     return UserRead.model_validate(current_user)
 
 
-@app.get("/api/airports/search", response_model=list[AirportRead])
+@app.get(
+    "/api/airports/search",
+    response_model=list[AirportRead],
+    dependencies=[Depends(rate_limit_search)],
+)
 def airport_search(q: str = "", limit: int = 8) -> list[AirportRead]:
     """Search airports by IATA code, city, country, or name."""
     capped = min(max(limit, 1), 20)
@@ -265,7 +290,7 @@ def list_tracks(session: SessionDep, current_user: CurrentUser) -> list[TrackRea
     return [_to_track_read(session, route) for route in routes]
 
 
-@app.post("/api/refresh", response_model=RefreshResult)
+@app.post("/api/refresh", response_model=RefreshResult, dependencies=[Depends(rate_limit_refresh)])
 def refresh_tracks_now(current_user: CurrentUser) -> RefreshResult:
     """Check the current user's active routes and dispatch drop notifications."""
     results, alerts = run_price_checks(
@@ -329,7 +354,11 @@ def delete_track(track_id: int, session: SessionDep, current_user: CurrentUser) 
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@app.get("/api/tracks/{track_id}/booking", response_model=BookingLinkRead)
+@app.get(
+    "/api/tracks/{track_id}/booking",
+    response_model=BookingLinkRead,
+    dependencies=[Depends(rate_limit_booking)],
+)
 def get_track_booking_link(
     track_id: int,
     session: SessionDep,

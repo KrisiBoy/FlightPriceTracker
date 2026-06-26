@@ -1,6 +1,5 @@
 /**
- * Build a debug APK for Flight Tracker.
- * Requires Android Studio (JDK 17 + Android SDK) installed.
+ * Build a debug or release APK for Flight Tracker.
  */
 import { spawnSync } from 'child_process';
 import fs from 'fs';
@@ -42,6 +41,9 @@ const pushEnabled = fs.existsSync(googleServicesPath);
 const buildEnv = {
   ...process.env,
   VITE_PUSH_NOTIFICATIONS_ENABLED: pushEnabled ? 'true' : 'false',
+  VITE_LOCK_API_BASE: isRelease ? 'true' : process.env.VITE_LOCK_API_BASE || 'false',
+  VITE_API_BASE_URL: process.env.VITE_API_BASE_URL
+    || 'https://flightpricetracker-production.up.railway.app/api',
 };
 
 if (!fs.existsSync(gradlew)) {

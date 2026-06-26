@@ -31,6 +31,12 @@ class Settings(BaseSettings):
     app_env: str = "development"
     cors_origins: str = "*"
 
+    # Rate limiting (requests per IP per minute)
+    rate_limit_auth_per_minute: int = 20
+    rate_limit_search_per_minute: int = 60
+    rate_limit_refresh_per_minute: int = 10
+    rate_limit_booking_per_minute: int = 30
+
     # Auth
     jwt_secret: str = "change-me-in-production"
     jwt_expire_hours: int = 168
@@ -60,6 +66,16 @@ class Settings(BaseSettings):
     def is_development(self) -> bool:
         """Return True when running in development mode."""
         return self.app_env.lower() == "development"
+
+    def validate_production_secrets(self) -> None:
+        """Refuse to start in production with placeholder auth secrets."""
+        if self.is_development:
+            return
+        insecure = {"change-me-in-production", "change-me-to-a-long-random-secret"}
+        if self.jwt_secret.strip() in insecure:
+            raise RuntimeError(
+                "JWT_SECRET must be set to a long random value when APP_ENV is not development."
+            )
 
 
 @lru_cache
